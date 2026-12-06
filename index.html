@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar do Euro</title>
+<style>
+  :root {
+    --bg: #f7f6f2; --panel: #ffffff; --fg: #1f1e1b; --muted: #6b6860; --line: #e3e0d8;
+    --ok: #1f8a4c; --warn: #b7791f; --bad: #c0392b; --c0: #2f5fd0; --c1: #d08a2f; --grid: #ecebe6; --ref: #9a978e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161614; --panel: #1f1f1c; --fg: #eeece6; --muted: #a09d94; --line: #33322e;
+      --ok: #4cc27e; --warn: #e0a84a; --bad: #ec6a5c; --c0: #7aa2ff; --c1: #f0ad5a; --grid: #2a2a26; --ref: #77746c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 28px 20px 48px; display: flex; flex-direction: column; gap: 20px; }
+  h1 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; font-size: 2.1rem; margin: 0; }
+  h2 { font-size: 1.05rem; font-weight: 600; margin: 0; }
+  .lede { font-size: 1.15rem; margin: 6px 0 0; max-width: 62ch; }
+  .sub, .note, .label { color: var(--muted); font-size: .85rem; }
+  .sub { margin: 6px 0 0; }
+  .badge { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: .85rem; font-weight: 600; border: 1px solid currentColor; margin-right: 6px; }
+  .bom { color: var(--ok); } .neutro { color: var(--warn); } .caro { color: var(--bad); }
+  .good { color: var(--ok); } .badc { color: var(--bad); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .big { font-family: Georgia, serif; font-size: 1.9rem; font-variant-numeric: tabular-nums; }
+  .note { font-variant-numeric: tabular-nums; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { font: inherit; font-size: .85rem; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); cursor: pointer; }
+  .tab[aria-pressed="true"] { background: var(--panel); color: var(--fg); border-color: var(--muted); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: .8rem; color: var(--muted); }
+  .sw { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  .chart { position: relative; min-height: 300px; }
+  .chart svg { display: block; width: 100%; height: 300px; }
+  .chart text { fill: var(--muted); font-size: 12px; }
+  .tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,.15); border-radius: 8px; padding: 6px 10px; font-size: .8rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+  input { font: inherit; font-size: 1.1rem; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); width: 100%; font-variant-numeric: tabular-nums; }
+  label { display: flex; flex-direction: column; gap: 4px; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details ul { padding-left: 1.2em; }
+  .err { color: var(--bad); }
+  .btn { font: inherit; font-size: .85rem; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Radar do Euro</h1>
+    <p class="lede" id="lede">Carregando cotações…</p>
+    <p class="sub">Cotação de referência do Banco Central Europeu: quanto custa 1 € em reais. Última cotação: <span id="dataHoje">—</span>
+      · <button class="btn" id="atualizar">Atualizar</button></p>
+  </header>
+
+  <section class="cards">
+    <div class="card"><span class="label">1 € hoje</span><span class="big" id="hoje">—</span><span class="note">em 7 dias: <span id="var7">—</span></span></div>
+    <div class="card"><span class="label">Média dos últimos 30 dias</span><span class="big" id="media30">—</span><span class="note">hoje está <span id="dif30">—</span> da média</span></div>
+    <div class="card"><span class="label">Mais barato em 12 meses</span><span class="big" id="min12">—</span><span class="note">em <span id="min12d">—</span></span></div>
+    <div class="card"><span class="label">Mais caro em 12 meses</span><span class="big" id="max12">—</span><span class="note">em <span id="max12d">—</span></span></div>
+  </section>
+
+  <section class="card">
+    <div class="head">
+      <h2>Quanto custou 1 € em reais</h2>
+      <div class="tabs" role="group" aria-label="Período">
+        <button class="tab" data-dias="90">3 meses</button>
+        <button class="tab" data-dias="180">6 meses</button>
+        <button class="tab" data-dias="365" aria-pressed="true">1 ano</button>
+        <button class="tab" data-dias="730">2 anos</button>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--c0)"></i>Cotação do dia</span>
+      <span><i class="sw" style="background:var(--c1)"></i>Média móvel de 30 dias</span>
+      <span><i class="sw" style="border-top:2px dashed var(--ref);height:0"></i>Mínima e máxima de 12 meses</span>
+      <span id="legAlvo" hidden><i class="sw" style="background:var(--ok)"></i>Sua cotação-alvo</span>
+    </div>
+    <div class="chart" id="chart"></div>
+    <p class="note">Abaixo da linha da média = euro mais barato que o normal recente. Perto da linha de mínima = um dos melhores momentos do ano.</p>
+  </section>
+
+  <section class="card">
+    <h2>Simulador e cotação-alvo</h2>
+    <div class="grid2">
+      <label><span class="label">Quanto você quer converter (R$)</span><input id="reais" type="number" min="0" step="100" value="5000"></label>
+      <div><span class="label">Na cotação de hoje, daria</span><div class="big" id="convHoje">—</div>
+        <span class="note">Na média de 30 dias: <span id="convMedia">—</span> · na mínima do ano: <span id="convMin">—</span></span></div>
+      <label><span class="label">Sua cotação-alvo (R$ por €), fica salva neste navegador</span><input id="alvo" type="number" min="0" step="0.01" placeholder="ex.: 5,90"></label>
+      <div><span class="label">Situação</span><div id="alvoMsg" style="font-size:1.05rem">Defina um valor para ser avisada aqui.</div></div>
+    </div>
+    <p class="note">Valores antes de spread e IOF: na casa de câmbio, banco ou cartão você recebe um pouco menos.</p>
+  </section>
+
+  <details>
+    <summary>Como o sinal é calculado e dicas para converter</summary>
+    <ul>
+      <li><b>Sinal</b>: comparo a cotação de hoje com todos os dias úteis dos últimos 12 meses. Se ela é mais barata que 75% ou mais desses dias, o sinal é <b>bom</b>; entre 40% e 75%, <b>neutro</b>; abaixo de 40%, <b>caro</b>.</li>
+      <li>Ninguém acerta o fundo do câmbio. O mais seguro é converter <b>aos poucos</b> (por exemplo, uma parte por mês) e reforçar quando o sinal estiver bom.</li>
+      <li>O BCE publica a cotação uma vez por dia útil, por volta das 16h de Frankfurt (11h/12h de Brasília).</li>
+      <li>O que você paga inclui <b>spread</b> e <b>IOF</b>: compare o valor final entre bancos, contas globais e casas de câmbio.</li>
+      <li>Não é recomendação de investimento: é um retrato do histórico para ajudar na decisão.</li>
+    </ul>
+  </details>
+  <p class="note">Dados: <a href="https://frankfurter.dev" target="_blank" rel="noopener">Frankfurter</a> (taxas de referência do BCE).</p>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const nf = (d) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const brl = (v) => 'R$ ' + nf(4).format(v);
+  const eur = (v) => '€ ' + nf(2).format(v);
+  const pctS = (v) => (v > 0 ? '+' : v < 0 ? '−' : '') + nf(1).format(Math.abs(v)) + '%';
+  const dBR = (iso) => iso.split('-').reverse().join('/');
+  const DAY = 864e5;
+  const toDate = (iso) => new Date(iso + 'T00:00:00Z');
+  const isoMinus = (iso, n) => new Date(toDate(iso) - n * DAY).toISOString().slice(0, 10);
+  const CACHE = 'radarEuro.cache', ALVO = 'radarEuro.alvo';
+  const store = {
+    get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+
+  let serie = [], resumo = null, dias = 365;
+
+  async function carregar() {
+    $('lede').textContent = 'Carregando cotações…';
+    const inicio = isoMinus(new Date().toISOString().slice(0, 10), 760);
+    try {
+      const r = await fetch(`https://api.frankfurter.dev/v1/${inicio}..?base=EUR&symbols=BRL`);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      serie = Object.entries(j.rates).map(([d, o]) => ({ d, v: o.BRL })).sort((a, b) => a.d < b.d ? -1 : 1);
+      store.set(CACHE, JSON.stringify(serie));
+    } catch (e) {
+      const c = store.get(CACHE);
+      if (!c) { $('lede').innerHTML = '<span class="err">Não consegui buscar as cotações. Verifique a internet e clique em Atualizar.</span>'; return; }
+      serie = JSON.parse(c);
+    }
+    calcular(); render();
+  }
+
+  function calcular() {
+    const ult = serie[serie.length - 1];
+    const desde = (n) => serie.filter((p) => p.d > isoMinus(ult.d, n));
+    const ano = desde(365), m30 = desde(30);
+    const sem7 = serie.filter((p) => p.d <= isoMinus(ult.d, 7)).pop();
+    const media30 = m30.reduce((s, p) => s + p.v, 0) / m30.length;
+    const min = ano.reduce((a, p) => p.v < a.v ? p : a), max = ano.reduce((a, p) => p.v > a.v ? p : a);
+    const pct = Math.round(100 * ano.filter((p) => p.v > ult.v).length / ano.length);
+    serie.forEach((p, i) => { const ini = isoMinus(p.d, 30); let s = 0, n = 0; for (let k = i; k >= 0 && serie[k].d > ini; k--) { s += serie[k].v; n++; } p.ma = s / n; });
+    resumo = { ult, media30, min, max, pct, var7: sem7 ? (ult.v / sem7.v - 1) * 100 : null,
+      dif30: (ult.v / media30 - 1) * 100, sinal: pct >= 75 ? 'bom' : pct >= 40 ? 'neutro' : 'caro' };
+  }
+
+  function render() {
+    const r = resumo; if (!r) return;
+    const rot = { bom: 'Bom momento', neutro: 'Neutro', caro: 'Caro' };
+    const frase = {
+      bom: `O euro está mais barato que em ${r.pct}% dos dias do último ano. Bom momento para converter uma parte.`,
+      neutro: `O euro está na faixa do meio do último ano (mais barato que em ${r.pct}% dos dias). Sem pressa: converta aos poucos.`,
+      caro: `O euro está mais caro que na maioria dos dias do último ano (só mais barato que em ${r.pct}%). Se puder, espere ou converta só o necessário.`
+    };
+    const lede = $('lede'); lede.replaceChildren();
+    const b = document.createElement('span'); b.className = 'badge ' + r.sinal; b.textContent = rot[r.sinal];
+    lede.append(b, document.createTextNode(frase[r.sinal]));
+    $('dataHoje').textContent = dBR(r.ult.d);
+    $('hoje').textContent = brl(r.ult.v);
+    $('media30').textContent = brl(r.media30);
+    $('min12').textContent = brl(r.min.v); $('min12d').textContent = dBR(r.min.d);
+    $('max12').textContent = brl(r.max.v); $('max12d').textContent = dBR(r.max.d);
+    const v7 = $('var7'); v7.textContent = r.var7 == null ? '—' : pctS(r.var7); v7.className = r.var7 < 0 ? 'good' : r.var7 > 0 ? 'badc' : '';
+    const d30 = $('dif30'); d30.textContent = nf(1).format(Math.abs(r.dif30)) + '% ' + (r.dif30 < 0 ? 'abaixo' : 'acima'); d30.className = r.dif30 < 0 ? 'good' : 'badc';
+    conv(); alvo(); grafico();
+  }
+
+  function conv() {
+    if (!resumo) return;
+    const v = +$('reais').value;
+    const ok = isFinite(v) && v >= 0;
+    $('convHoje').textContent = ok ? eur(v / resumo.ult.v) : '—';
+    $('convMedia').textContent = ok ? eur(v / resumo.media30) : '—';
+    $('convMin').textContent = ok ? eur(v / resumo.min.v) : '—';
+  }
+
+  function lerAlvo() { const v = parseFloat(String($('alvo').value).replace(',', '.')); return isFinite(v) && v > 0 ? v : null; }
+  function alvo() {
+    const a = lerAlvo(), m = $('alvoMsg');
+    $('legAlvo').hidden = !a;
+    if (!a) { m.textContent = 'Defina um valor para ser avisada aqui.'; m.className = ''; return; }
+    if (!resumo) return;
+    const dif = (resumo.ult.v / a - 1) * 100;
+    if (resumo.ult.v <= a) { m.textContent = `🎯 Chegou! Hoje está ${brl(resumo.ult.v)}, abaixo da sua meta de ${brl(a)}.`; m.className = 'good'; }
+    else { m.textContent = `Ainda não: falta o euro cair ${nf(1).format(dif)}% (de ${brl(resumo.ult.v)} para ${brl(a)}).`; m.className = ''; }
+  }
+
+  const SVG = 'http://www.w3.org/2000/svg';
+  const el = (t, a = {}, p) => { const e = document.createElementNS(SVG, t); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; };
+
+  function grafico() {
+    const box = $('chart'); box.replaceChildren();
+    if (!serie.length) return;
+    const fim = serie[serie.length - 1].d;
+    const pts = serie.filter((p) => p.d > isoMinus(fim, dias));
+    const W = box.clientWidth || 700, H = 300, m = { t: 12, r: 12, b: 26, l: 48 };
+    const a = lerAlvo();
+    let lo = Math.min(...pts.map((p) => Math.min(p.v, p.ma)), resumo.min.v), hi = Math.max(...pts.map((p) => Math.max(p.v, p.ma)), resumo.max.v);
+    if (a) { lo = Math.min(lo, a); hi = Math.max(hi, a); }
+    const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+    const t0 = toDate(pts[0].d).getTime(), t1 = toDate(pts[pts.length - 1].d).getTime();
+    const x = (d) => m.l + (toDate(d) - t0) / (t1 - t0 || 1) * (W - m.l - m.r);
+    const y = (v) => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Cotação diária do euro em reais com média móvel de 30 dias' }, box);
+
+    const passo = [0.05, 0.1, 0.2, 0.25, 0.5, 1].find((s) => (hi - lo) / s <= 6) || 1;
+    for (let v = Math.ceil(lo / passo) * passo; v <= hi; v += passo) {
+      el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--grid)' }, svg);
+      const t = el('text', { x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, svg); t.textContent = nf(2).format(v);
+    }
+    const nT = Math.max(2, Math.floor((W - m.l) / 90));
+    for (let i = 0; i <= nT; i++) {
+      const tt = t0 + (t1 - t0) * i / nT; const iso = new Date(tt).toISOString().slice(0, 10);
+      const [yy, mm, dd] = iso.split('-');
+      const t = el('text', { x: x(iso), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === nT ? 'end' : 'middle' }, svg);
+      t.textContent = dias > 200 ? `${mm}/${yy.slice(2)}` : `${dd}/${mm}`;
+    }
+    [resumo.min.v, resumo.max.v].forEach((v) => el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: 'var(--ref)', 'stroke-dasharray': '4 4' }, svg));
+    if (a) el('line', { x1: m.l, x2: W - m.r, y1: y(a), y2: y(a), stroke: 'var(--ok)', 'stroke-width': 1.5 }, svg);
+    const path = (k) => pts.map((p, i) => (i ? 'L' : 'M') + x(p.d).toFixed(1) + ',' + y(p[k]).toFixed(1)).join('');
+    el('path', { d: path('ma'), fill: 'none', stroke: 'var(--c1)', 'stroke-width': 1.5 }, svg);
+    el('path', { d: path('v'), fill: 'none', stroke: 'var(--c0)', 'stroke-width': 2 }, svg);
+    const last = pts[pts.length - 1];
+    el('circle', { cx: x(last.d), cy: y(last.v), r: 4, fill: 'var(--c0)' }, svg);
+
+    const dot = el('circle', { r: 4, fill: 'var(--c0)', style: 'display:none' }, svg);
+    const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; box.appendChild(tip);
+    const hit = el('rect', { x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: 'transparent' }, svg);
+    hit.addEventListener('pointermove', (ev) => {
+      const rect = svg.getBoundingClientRect(); const sx = W / rect.width;
+      const px = (ev.clientX - rect.left) * sx;
+      const tt = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
+      let best = pts[0]; for (const p of pts) if (Math.abs(toDate(p.d) - tt) < Math.abs(toDate(best.d) - tt)) best = p;
+      dot.setAttribute('cx', x(best.d)); dot.setAttribute('cy', y(best.v)); dot.style.display = '';
+      tip.hidden = false;
+      tip.replaceChildren(...[dBR(best.d), '1 € = ' + brl(best.v), 'média 30d: ' + brl(best.ma)].map((s) => { const d = document.createElement('div'); d.textContent = s; return d; }));
+      const left = x(best.d) / sx;
+      tip.style.top = Math.max(0, y(best.v) - 72) + 'px';
+      tip.style.left = Math.min(Math.max(0, left + 10), box.clientWidth - tip.offsetWidth) + 'px';
+    });
+    hit.addEventListener('pointerleave', () => { tip.hidden = true; dot.style.display = 'none'; });
+  }
+
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
+    dias = +b.dataset.dias;
+    document.querySelectorAll('.tab').forEach((o) => o.setAttribute('aria-pressed', o === b));
+    grafico();
+  }));
+  $('reais').addEventListener('input', conv);
+  $('alvo').value = store.get(ALVO) || '';
+  $('alvo').addEventListener('input', () => { store.set(ALVO, $('alvo').value); alvo(); grafico(); });
+  $('atualizar').addEventListener('click', carregar);
+  let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(grafico, 150); });
+  setInterval(carregar, 60 * 60 * 1000);
+  carregar();
+})();
+</script>
+</body>
+</html>
