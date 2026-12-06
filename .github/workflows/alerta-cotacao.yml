@@ -1,0 +1,61 @@
+name: Alerta de cotação-alvo (notificação no celular)
+
+# Todo dia útil, depois que o BCE publica a cotação (~16h de Frankfurt),
+# compara 1 € em reais com a sua cotação-alvo e manda uma notificação
+# para o app ntfy no celular se chegou.
+#
+# Configuração (Settings > Secrets and variables > Actions):
+#   Secret   NTFY_TOPIC  nome do canal no ntfy (o mesmo que você assina no app)
+#   Variable ALVO        sua cotação-alvo em reais, ex.: 5.90
+
+on:
+  schedule:
+    - cron: "30 15 * * 1-5"   # 15:30 UTC = 12:30 de Brasília
+  workflow_dispatch:
+    inputs:
+      teste:
+        description: "Enviar uma notificação de teste mesmo sem atingir a meta"
+        type: boolean
+        default: false
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comparar cotação com a meta e avisar
+        env:
+          TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ALVO: ${{ vars.ALVO }}
+          TESTE: ${{ inputs.teste || 'false' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TOPIC}" ] || [ -z "${ALVO}" ]; then
+            echo "::error::Configure NTFY_TOPIC (secret) e ALVO (variable)."
+            exit 1
+          fi
+          ALVO="${ALVO/,/.}"
+          resp=$(curl -fsS "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=BRL")
+          cot=$(echo "$resp" | jq -r '.rates.BRL')
+          data=$(echo "$resp" | jq -r '.date | split("-") | reverse | join("/")')
+          cotf=$(printf '%.4f' "$cot" | tr . ,)
+          alvof=$(printf '%.2f' "$ALVO" | tr . ,)
+          echo "Cotação de ${data}: R\$ ${cotf} | meta: R\$ ${alvof}"
+
+          if awk -v c="$cot" -v a="$ALVO" 'BEGIN { exit !(c <= a) }'; then
+            title="🎯 Euro chegou na sua meta!"
+            msg="1 € = R\$ ${cotf} (${data}), igual ou abaixo da sua meta de R\$ ${alvof}. Bom momento para converter."
+            prio=5
+          elif [ "${TESTE}" = "true" ]; then
+            title="🧪 Teste do Radar do Euro"
+            msg="Hoje 1 € = R\$ ${cotf} (${data}). Sua meta é R\$ ${alvof}. Você vai receber um aviso quando chegar lá."
+            prio=3
+          else
+            echo "Ainda acima da meta; nenhuma notificação enviada."
+            exit 0
+          fi
+
+          jq -n --arg topic "$TOPIC" --arg title "$title" --arg message "$msg" --argjson priority "$prio" \
+            '{topic: $topic, title: $title, message: $message, priority: $priority, tags: ["euro"],
+              click: "https://mairaallacerda.github.io/radar-do-euro/"}' \
+          | curl -fsS -o /dev/null -X POST -H "Content-Type: application/json" --data-binary @- https://ntfy.sh/
+          echo "Notificação enviada."
