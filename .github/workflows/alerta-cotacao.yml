@@ -6,7 +6,8 @@ name: Alerta de cotação-alvo (notificação no celular)
 #
 # Configuração (Settings > Secrets and variables > Actions):
 #   Secret   NTFY_TOPIC  nome do canal no ntfy (o mesmo que você assina no app)
-#   Variable ALVO        sua cotação-alvo em reais, ex.: 5.90
+#   Variable ALVO        avisa quando 1 € ficar igual ou abaixo deste valor, ex.: 6.05
+#   Variable ALVO_OTIMO  (opcional) abaixo deste valor o aviso vira "ótimo momento", ex.: 5.90
 
 on:
   schedule:
@@ -26,6 +27,7 @@ jobs:
         env:
           TOPIC: ${{ secrets.NTFY_TOPIC }}
           ALVO: ${{ vars.ALVO }}
+          OTIMO: ${{ vars.ALVO_OTIMO }}
           TESTE: ${{ inputs.teste || 'false' }}
         run: |
           set -euo pipefail
@@ -34,6 +36,7 @@ jobs:
             exit 1
           fi
           ALVO="${ALVO/,/.}"
+          OTIMO="${OTIMO/,/.}"
           resp=$(curl -fsS "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=BRL")
           cot=$(echo "$resp" | jq -r '.rates.BRL')
           data=$(echo "$resp" | jq -r '.date | split("-") | reverse | join("/")')
@@ -41,13 +44,18 @@ jobs:
           alvof=$(printf '%.2f' "$ALVO" | tr . ,)
           echo "Cotação de ${data}: R\$ ${cotf} | meta: R\$ ${alvof}"
 
-          if awk -v c="$cot" -v a="$ALVO" 'BEGIN { exit !(c <= a) }'; then
+          if [ -n "${OTIMO}" ] && awk -v c="$cot" -v a="$OTIMO" 'BEGIN { exit !(c <= a) }'; then
+            otimof=$(printf '%.2f' "$OTIMO" | tr . ,)
+            title="🚀 Euro em ótimo preço!"
+            msg="1 € = R\$ ${cotf} (${data}), igual ou abaixo de R\$ ${otimof}. Ótimo momento para converter uma parte maior."
+            prio=5
+          elif awk -v c="$cot" -v a="$ALVO" 'BEGIN { exit !(c <= a) }'; then
             title="🎯 Euro chegou na sua meta!"
             msg="1 € = R\$ ${cotf} (${data}), igual ou abaixo da sua meta de R\$ ${alvof}. Bom momento para converter."
-            prio=5
+            prio=4
           elif [ "${TESTE}" = "true" ]; then
             title="🧪 Teste do Radar do Euro"
-            msg="Hoje 1 € = R\$ ${cotf} (${data}). Sua meta é R\$ ${alvof}. Você vai receber um aviso quando chegar lá."
+            msg="Hoje 1 € = R\$ ${cotf} (${data}). Aviso a partir de R\$ ${alvof}${OTIMO:+; ótimo abaixo de R\$ $(printf '%.2f' "$OTIMO" | tr . ,)}."
             prio=3
           else
             echo "Ainda acima da meta; nenhuma notificação enviada."
