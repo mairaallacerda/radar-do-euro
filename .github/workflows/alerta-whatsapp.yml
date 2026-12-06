@@ -1,0 +1,56 @@
+name: Alerta de cotação-alvo (WhatsApp)
+
+# Todo dia útil, depois que o BCE publica a cotação (~16h de Frankfurt),
+# compara 1 € em reais com a sua cotação-alvo e manda um WhatsApp se chegou.
+#
+# Configuração (Settings > Secrets and variables > Actions):
+#   Secret   WHATSAPP_PHONE   seu número com DDI, ex.: +5531999999999
+#   Secret   CALLMEBOT_APIKEY chave que o CallMeBot te mandou no WhatsApp
+#   Variable ALVO             sua cotação-alvo em reais, ex.: 5.90
+
+on:
+  schedule:
+    - cron: "30 15 * * 1-5"   # 15:30 UTC = 12:30 de Brasília
+  workflow_dispatch:
+    inputs:
+      teste:
+        description: "Enviar uma mensagem de teste mesmo sem atingir a meta"
+        type: boolean
+        default: false
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comparar cotação com a meta e avisar
+        env:
+          PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          ALVO: ${{ vars.ALVO }}
+          TESTE: ${{ inputs.teste || 'false' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PHONE}" ] || [ -z "${APIKEY}" ] || [ -z "${ALVO}" ]; then
+            echo "::error::Configure WHATSAPP_PHONE, CALLMEBOT_APIKEY (secrets) e ALVO (variable)."
+            exit 1
+          fi
+          ALVO="${ALVO/,/.}"
+          resp=$(curl -fsS "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=BRL")
+          cot=$(echo "$resp" | jq -r '.rates.BRL')
+          data=$(echo "$resp" | jq -r '.date')
+          echo "Cotação de ${data}: R\$ ${cot} | meta: R\$ ${ALVO}"
+
+          if awk -v c="$cot" -v a="$ALVO" 'BEGIN { exit !(c <= a) }'; then
+            msg="🎯 Radar do Euro: 1 € = R\$ ${cot} (${data}). Chegou na sua meta de R\$ ${ALVO}! Bom momento para converter. https://mairaallacerda.github.io/radar-do-euro/"
+          elif [ "${TESTE}" = "true" ]; then
+            msg="🧪 Teste do Radar do Euro: hoje 1 € = R\$ ${cot} (${data}). Sua meta é R\$ ${ALVO}. Você vai receber um aviso quando chegar lá."
+          else
+            echo "Ainda acima da meta; nenhuma mensagem enviada."
+            exit 0
+          fi
+
+          texto=$(jq -rn --arg t "$msg" '$t|@uri')
+          fone=$(jq -rn --arg t "$PHONE" '$t|@uri')
+          out=$(curl -sS "https://api.callmebot.com/whatsapp.php?phone=${fone}&text=${texto}&apikey=${APIKEY}")
+          # Não imprime a resposta: o log de um repositório público é público e ela pode conter o número.
+          echo "$out" | grep -qiE "queued|sent" || { echo "::error::O CallMeBot não confirmou o envio."; exit 1; }
